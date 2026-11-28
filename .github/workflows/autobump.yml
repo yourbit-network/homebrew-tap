@@ -1,4 +1,3 @@
-# brew tap-new uses this file to generate an autobump workflow for the new tap
 name: brew bump
 
 on:
@@ -6,12 +5,26 @@ on:
     branches:
       - main
     paths:
-      - .github/workflows/autobump.yml
+      - '.github/workflows/autobump.yml'
+      - '.github/scripts/**'
   schedule:
-    # Every day at 3:5 UTC
-    - cron: 5 3 * * *
+    # Check npm latest every 2 hours (fast 3s no-op when already current)
+    - cron: '17 */2 * * *'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Optional exact version (defaults to npm latest)
+        required: false
+        type: string
+  repository_dispatch:
+    types:
+      - notibuddy-release
 
 permissions: {}
+
+concurrency:
+  group: autobump-notibuddy
+  cancel-in-progress: false
 
 defaults:
   run:
@@ -20,22 +33,58 @@ defaults:
 jobs:
   autobump:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: write
-      pull-requests: write
     steps:
-      - name: Set up Homebrew
-        id: set-up-homebrew
-        uses: Homebrew/actions/setup-homebrew@eb02c69dbabdb66ff183c614f4ce7ab3c077592c # 2026.10.12.1
+      - name: Checkout tap
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - name: Set up git
-        id: git_setup
-        uses: Homebrew/actions/git-user-config@eb02c69dbabdb66ff183c614f4ce7ab3c077592c # 2026.10.12.1
-
-      - name: Bump formulae
+      - name: Sync formula with provenance-verified npm release
+        id: sync
         env:
-          HOMEBREW_GITHUB_API_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          HOMEBREW_GIT_COMMITTER_NAME: ${{ steps.git_setup.outputs.name }}
-          HOMEBREW_GIT_COMMITTER_EMAIL: ${{ steps.git_setup.outputs.email }}
-          TAP_NAME: ${{ steps.set-up-homebrew.outputs.tap-name }}
-        run: brew bump --no-fork --open-pr --formulae --bump-synced --tap="$TAP_NAME"
+          TARGET_VERSION: ${{ inputs.version }}
+        run: node .github/scripts/sync-formula.mjs --write
+
+      - name: Set up Homebrew
+        if: steps.sync.outputs.changed == 'true'
+        uses: Homebrew/actions/setup-homebrew@eb02c69dbabdb66ff183c614f4ce7ab3c077592c # 2026.10.12.1
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Audit, install, and test updated formula
+        if: steps.sync.outputs.changed == 'true'
+        env:
+          NEW_VERSION: ${{ steps.sync.outputs.version }}
+        run: |
+          mkdir -p "$(brew --repository)/Library/Taps/yourbit-network"
+          ln -snf "$GITHUB_WORKSPACE" "$(brew --repository)/Library/Taps/yourbit-network/homebrew-tap"
+          brew style yourbit-network/tap/notibuddy
+          brew audit --strict yourbit-network/tap/notibuddy
+          HOMEBREW_NO_AUTO_UPDATE=1 brew install yourbit-network/tap/notibuddy
+          brew test yourbit-network/tap/notibuddy
+          test "$(nb --version)" = "notibuddy $NEW_VERSION"
+          test "$(notibuddy --version)" = "notibuddy $NEW_VERSION"
+
+      - name: Set up git user
+        if: steps.sync.outputs.changed == 'true'
+        uses: Homebrew/actions/git-user-config@eb02c69dbabdb66ff183c614f4ce7ab3c077592c # 2026.10.12.1
+        with:
+          username: yourbit-network
+
+      - name: Commit updated formula
+        if: steps.sync.outputs.changed == 'true'
+        env:
+          NEW_VERSION: ${{ steps.sync.outputs.version }}
+        run: |
+          git add Formula/notibuddy.rb
+          git commit -m "notibuddy $NEW_VERSION"
+
+      - name: Push to main
+        if: steps.sync.outputs.changed == 'true'
+        uses: Homebrew/actions/git-try-push@eb02c69dbabdb66ff183c614f4ce7ab3c077592c # 2026.10.12.1
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          branch: main

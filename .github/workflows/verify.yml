@@ -6,6 +6,8 @@ on:
       - main
     paths:
       - 'Formula/**'
+      - '.github/scripts/**'
+      - '.github/workflows/autobump.yml'
       - '.github/workflows/verify.yml'
   workflow_dispatch:
 
