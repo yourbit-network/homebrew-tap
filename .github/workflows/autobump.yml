@@ -42,25 +42,25 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Sync formula with provenance-verified npm release
-        id: sync
+      - name: Check npm registry for newer provenance-verified release
+        id: check
         env:
           TARGET_VERSION: ${{ inputs.version }}
-        run: node .github/scripts/sync-formula.mjs --write
+        run: node .github/scripts/sync-formula.mjs
 
       - name: Set up Homebrew
-        if: steps.sync.outputs.changed == 'true'
+        if: steps.check.outputs.changed == 'true'
         uses: Homebrew/actions/setup-homebrew@eb02c69dbabdb66ff183c614f4ce7ab3c077592c # 2026.10.12.1
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Audit, install, and test updated formula
-        if: steps.sync.outputs.changed == 'true'
+      - name: Write, audit, install, and test updated formula
+        if: steps.check.outputs.changed == 'true'
         env:
-          NEW_VERSION: ${{ steps.sync.outputs.version }}
+          TARGET_VERSION: ${{ inputs.version }}
+          NEW_VERSION: ${{ steps.check.outputs.version }}
         run: |
-          mkdir -p "$(brew --repository)/Library/Taps/yourbit-network"
-          ln -snf "$GITHUB_WORKSPACE" "$(brew --repository)/Library/Taps/yourbit-network/homebrew-tap"
+          node .github/scripts/sync-formula.mjs --write
           brew style yourbit-network/tap/notibuddy
           brew audit --strict yourbit-network/tap/notibuddy
           HOMEBREW_NO_AUTO_UPDATE=1 brew install yourbit-network/tap/notibuddy
@@ -69,21 +69,21 @@ jobs:
           test "$(notibuddy --version)" = "notibuddy $NEW_VERSION"
 
       - name: Set up git user
-        if: steps.sync.outputs.changed == 'true'
+        if: steps.check.outputs.changed == 'true'
         uses: Homebrew/actions/git-user-config@eb02c69dbabdb66ff183c614f4ce7ab3c077592c # 2026.10.12.1
         with:
           username: yourbit-network
 
       - name: Commit updated formula
-        if: steps.sync.outputs.changed == 'true'
+        if: steps.check.outputs.changed == 'true'
         env:
-          NEW_VERSION: ${{ steps.sync.outputs.version }}
+          NEW_VERSION: ${{ steps.check.outputs.version }}
         run: |
           git add Formula/notibuddy.rb
           git commit -m "notibuddy $NEW_VERSION"
 
       - name: Push to main
-        if: steps.sync.outputs.changed == 'true'
+        if: steps.check.outputs.changed == 'true'
         uses: Homebrew/actions/git-try-push@eb02c69dbabdb66ff183c614f4ce7ab3c077592c # 2026.10.12.1
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
