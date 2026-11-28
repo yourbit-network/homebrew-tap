@@ -1,8 +1,8 @@
 class Notibuddy < Formula
   desc "End-to-end encrypted push approval CLI and MCP server for iPhone and Watch"
   homepage "https://notibuddy.app/setup"
-  url "https://registry.npmjs.org/notibuddy/-/notibuddy-0.4.1.tgz"
-  sha256 "934c86dbbcfe0220e277609f1b9c68664fd0ebd8056beea6a088d3e231d318ec"
+  url "https://registry.npmjs.org/notibuddy/-/notibuddy-0.4.5.tgz"
+  sha256 "ebf86fa3f7cb7832705da5b192dfeae88bef22fbc3b0f6eb8ffee25372a6d585"
   license "MIT"
 
   depends_on "node"
